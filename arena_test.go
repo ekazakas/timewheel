@@ -38,7 +38,7 @@ func TestArena_GrowOnDemand(t *testing.T) {
 	arn := newArena[int](1)
 	initialChunkCount := len(arn.chunks)
 
-	for i := range chunkSize - 1 {
+	for i := range chunkSize {
 		arn.alloc(int64(i), i)
 	}
 
@@ -47,13 +47,13 @@ func TestArena_GrowOnDemand(t *testing.T) {
 	extraIdx := arn.alloc(999, 999)
 
 	assert.Len(t, arn.chunks, initialChunkCount+1)
-	assert.Equal(t, uint32(chunkSize), extraIdx, "expected first index of next chunk to match ChunkSize")
+	assert.Equal(t, int32(chunkSize), extraIdx, "expected first index of next chunk to match ChunkSize")
 }
 
 func TestArena_Shrink(t *testing.T) {
 	arn := newArena[int](2)
 
-	indices := make([]uint32, chunkSize+10)
+	indices := make([]int32, chunkSize+10)
 	for i := range indices {
 		indices[i] = arn.alloc(int64(i), i)
 	}

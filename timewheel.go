@@ -39,14 +39,14 @@ func newWithArena[T any](tickNs int64, size int64, startNs int64, a *arena[T]) *
 	}
 }
 
-func (tw *TimingWheel[T]) Add(expiration int64, value T) uint32 {
+func (tw *TimingWheel[T]) Add(expiration int64, value T) int32 {
 	tw.mu.Lock()
 	defer tw.mu.Unlock()
 
 	return tw.add(expiration, value)
 }
 
-func (tw *TimingWheel[T]) Remove(nodeIdx uint32) bool {
+func (tw *TimingWheel[T]) Remove(nodeIdx int32) bool {
 	if nodeIdx == NullIndex {
 		return false
 	}
@@ -71,7 +71,7 @@ func (tw *TimingWheel[T]) Shrink() int {
 	return tw.arena.shrink()
 }
 
-func (tw *TimingWheel[T]) add(expiration int64, value T) uint32 {
+func (tw *TimingWheel[T]) add(expiration int64, value T) int32 {
 	if expiration < tw.currentTime+tw.tick {
 		return NullIndex
 	}
@@ -91,7 +91,7 @@ func (tw *TimingWheel[T]) add(expiration int64, value T) uint32 {
 	return tw.overflow.add(expiration, value)
 }
 
-func (tw *TimingWheel[T]) remove(nodeIdx uint32) bool {
+func (tw *TimingWheel[T]) remove(nodeIdx int32) bool {
 	n := tw.arena.getNode(nodeIdx)
 
 	if n.expiration < tw.currentTime+tw.interval {
