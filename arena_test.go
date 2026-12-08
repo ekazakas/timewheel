@@ -84,7 +84,6 @@ func TestArena_ReclaimMiddleChunk(t *testing.T) {
 	}
 	require.Equal(t, 3, len(arn.chunks))
 
-	// Free only chunk 1, keeping chunk 0 and chunk 2 alive.
 	for _, idx := range indices {
 		if idx >= chunkSize && idx < 2*chunkSize {
 			arn.free(idx)
@@ -96,7 +95,6 @@ func TestArena_ReclaimMiddleChunk(t *testing.T) {
 	assert.Nil(t, arn.chunks[1])
 	assert.Equal(t, int32(0), arn.chunkTop[1])
 
-	// Re-allocating chunkSize nodes should fill chunk 1 again instead of growing chunk 3.
 	for i := range chunkSize {
 		idx := arn.alloc(int64(i), i)
 		assert.GreaterOrEqual(t, idx, int32(chunkSize))
