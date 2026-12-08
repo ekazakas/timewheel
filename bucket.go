@@ -1,11 +1,11 @@
 package timewheel
 
 type bucket[T any] struct {
-	head uint32
-	tail uint32
+	head int32
+	tail int32
 }
 
-func (b *bucket[T]) add(arena *arena[T], nodeIdx uint32) {
+func (b *bucket[T]) add(arena *arena[T], nodeIdx int32) {
 	n := arena.getNode(nodeIdx)
 
 	if b.tail == NullIndex {
@@ -18,7 +18,7 @@ func (b *bucket[T]) add(arena *arena[T], nodeIdx uint32) {
 	}
 }
 
-func (b *bucket[T]) remove(arena *arena[T], nodeIdx uint32) bool {
+func (b *bucket[T]) remove(arena *arena[T], nodeIdx int32) bool {
 	n := arena.getNode(nodeIdx)
 
 	if n.prev == NullIndex && n.next == NullIndex && b.head != nodeIdx {
@@ -43,7 +43,7 @@ func (b *bucket[T]) remove(arena *arena[T], nodeIdx uint32) bool {
 	return true
 }
 
-func (b *bucket[T]) flush() uint32 {
+func (b *bucket[T]) flush() int32 {
 	head := b.head
 	b.head = NullIndex
 	b.tail = NullIndex

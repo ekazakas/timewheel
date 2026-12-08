@@ -38,7 +38,7 @@ func TestArena_GrowOnDemand(t *testing.T) {
 	arn := newArena[int](1)
 	initialChunkCount := len(arn.chunks)
 
-	for i := range chunkSize - 1 {
+	for i := range chunkSize {
 		arn.alloc(int64(i), i)
 	}
 
@@ -47,13 +47,13 @@ func TestArena_GrowOnDemand(t *testing.T) {
 	extraIdx := arn.alloc(999, 999)
 
 	assert.Len(t, arn.chunks, initialChunkCount+1)
-	assert.Equal(t, uint32(chunkSize), extraIdx, "expected first index of next chunk to match ChunkSize")
+	assert.Equal(t, int32(chunkSize), extraIdx, "expected first index of next chunk to match ChunkSize")
 }
 
 func TestArena_Shrink(t *testing.T) {
 	arn := newArena[int](2)
 
-	indices := make([]uint32, chunkSize+10)
+	indices := make([]int32, chunkSize+10)
 	for i := range indices {
 		indices[i] = arn.alloc(int64(i), i)
 	}
@@ -72,4 +72,69 @@ func TestArena_Shrink(t *testing.T) {
 
 	newIdx := arn.alloc(555, 555)
 	assert.Equal(t, 555, arn.getNode(newIdx).value)
+}
+
+func TestArena_ReclaimMiddleChunk(t *testing.T) {
+	arn := newArena[int](1)
+
+	total := 2*chunkSize + 10
+	indices := make([]int32, total)
+	for i := range total {
+		indices[i] = arn.alloc(int64(i), i)
+	}
+	require.Equal(t, 3, len(arn.chunks))
+
+	for _, idx := range indices {
+		if idx >= chunkSize && idx < 2*chunkSize {
+			arn.free(idx)
+		}
+	}
+
+	reclaimed := arn.shrink()
+	assert.Equal(t, 1, reclaimed)
+	assert.Nil(t, arn.chunks[1])
+	assert.Equal(t, int32(0), arn.chunkTop[1])
+
+	for i := range chunkSize {
+		idx := arn.alloc(int64(i), i)
+		assert.GreaterOrEqual(t, idx, int32(chunkSize))
+		assert.Less(t, idx, int32(2*chunkSize))
+	}
+	assert.Equal(t, 3, len(arn.chunks))
+}
+
+func TestArena_MultiFreeAndReuse(t *testing.T) {
+	arn := newArena[int](1)
+
+	indices := make([]int32, 10)
+	for i := range indices {
+		indices[i] = arn.alloc(int64(i), i*10)
+	}
+
+	arn.free(indices[2])
+	arn.free(indices[7])
+	arn.free(indices[4])
+
+	assert.Equal(t, int32(7), arn.activeCount[0])
+	assert.Equal(t, indices[4], arn.alloc(100, 400))
+	assert.Equal(t, indices[7], arn.alloc(100, 700))
+	assert.Equal(t, indices[2], arn.alloc(100, 200))
+	assert.Equal(t, int32(10), arn.activeCount[0])
+}
+
+func TestArena_ChunkZeroNeverShrunk(t *testing.T) {
+	arn := newArena[int](1)
+
+	indices := make([]int32, 5)
+	for i := range indices {
+		indices[i] = arn.alloc(int64(i), i)
+	}
+
+	for _, idx := range indices {
+		arn.free(idx)
+	}
+
+	assert.Equal(t, int32(0), arn.activeCount[0])
+	assert.Equal(t, 0, arn.shrink())
+	assert.NotNil(t, arn.chunks[0])
 }

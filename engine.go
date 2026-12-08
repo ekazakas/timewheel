@@ -49,15 +49,15 @@ func (e *Engine[T]) Run(ctx context.Context) error {
 	}
 }
 
-func (e *Engine[T]) Add(expiration int64, value T) uint32 {
+func (e *Engine[T]) Add(expiration int64, value T) int32 {
 	return e.wheel.Add(expiration, value)
 }
 
-func (e *Engine[T]) Schedule(delay time.Duration, value T) uint32 {
+func (e *Engine[T]) Schedule(delay time.Duration, value T) int32 {
 	return e.wheel.Add(e.clock.Now().Add(delay).UnixNano(), value)
 }
 
-func (e *Engine[T]) Remove(handle uint32) bool {
+func (e *Engine[T]) Remove(handle int32) bool {
 	return e.wheel.Remove(handle)
 }
 
