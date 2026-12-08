@@ -9,16 +9,16 @@ const (
 type (
 	arena[T any] struct {
 		chunks        [][]node[T]
-		chunkFreeHead []int32
-		chunkTop      []int32
-		activeCount   []int32
+		chunkFreeHead []uint32
+		activeCount   []uint32
+		chunkTop      []uint32
 	}
 
 	node[T any] struct {
 		expiration int64
 		value      T
-		next       int32
-		prev       int32
+		next       uint32
+		prev       uint32
 	}
 )
 
@@ -29,14 +29,16 @@ func newArena[T any](initialChunks int) *arena[T] {
 
 	a := &arena[T]{
 		chunks:        make([][]node[T], 0, initialChunks),
-		chunkFreeHead: make([]int32, 0, initialChunks),
-		chunkTop:      make([]int32, 0, initialChunks),
-		activeCount:   make([]int32, 0, initialChunks),
+		activeCount:   make([]uint32, 0, initialChunks),
+		chunkFreeHead: make([]uint32, 0, initialChunks),
+		chunkTop:      make([]uint32, 0, initialChunks),
 	}
 
 	for i := 0; i < initialChunks; i++ {
 		a.grow()
 	}
+
+	a.chunkTop[0] = 1
 
 	return a
 }
@@ -47,16 +49,16 @@ func (a *arena[T]) makeChunk() []node[T] {
 
 func (a *arena[T]) grow() {
 	a.chunks = append(a.chunks, a.makeChunk())
+	a.activeCount = append(a.activeCount, 0)
 	a.chunkFreeHead = append(a.chunkFreeHead, NullIndex)
 	a.chunkTop = append(a.chunkTop, 0)
-	a.activeCount = append(a.activeCount, 0)
 }
 
-func (a *arena[T]) getNode(idx int32) *node[T] {
+func (a *arena[T]) getNode(idx uint32) *node[T] {
 	return &a.chunks[idx>>chunkShift][idx&chunkMask]
 }
 
-func (a *arena[T]) alloc(expiration int64, value T) int32 {
+func (a *arena[T]) alloc(expiration int64, value T) uint32 {
 	for chunkIdx, head := range a.chunkFreeHead {
 		if head == NullIndex {
 			continue
@@ -83,7 +85,7 @@ func (a *arena[T]) alloc(expiration int64, value T) int32 {
 			a.chunks[chunkIdx] = a.makeChunk()
 		}
 
-		idx := (int32(chunkIdx) << chunkShift) | top
+		idx := (uint32(chunkIdx) << chunkShift) | top
 		a.chunkTop[chunkIdx] = top + 1
 		a.activeCount[chunkIdx]++
 
@@ -96,7 +98,7 @@ func (a *arena[T]) alloc(expiration int64, value T) int32 {
 		return idx
 	}
 
-	chunkIdx := int32(len(a.chunks))
+	chunkIdx := uint32(len(a.chunks))
 	a.grow()
 
 	idx := chunkIdx << chunkShift
@@ -112,7 +114,7 @@ func (a *arena[T]) alloc(expiration int64, value T) int32 {
 	return idx
 }
 
-func (a *arena[T]) free(idx int32) {
+func (a *arena[T]) free(idx uint32) {
 	if idx == NullIndex {
 		return
 	}
@@ -137,7 +139,6 @@ func (a *arena[T]) shrink() int {
 		if a.activeCount[i] == 0 && a.chunks[i] != nil {
 			a.chunks[i] = nil
 			a.chunkFreeHead[i] = NullIndex
-			a.chunkTop[i] = 0
 			reclaimed++
 		}
 	}
