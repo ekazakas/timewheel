@@ -1,0 +1,7 @@
+inpackage: true
+dir: "{{.InterfaceDir}}"
+filename: "mock_{{.InterfaceName | snakecase}}_test.go"
+packages:
+  github.com/ekazakas/timewheel:
+    interfaces:
+      Clock:
