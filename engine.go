@@ -2,8 +2,6 @@ package timewheel
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"time"
 )
 
@@ -28,21 +26,13 @@ func (e *Engine[T]) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			if err := e.advance(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				return fmt.Errorf("engine stopped: %w", err)
-			}
-
-			return nil
+			return ctx.Err()
 		case _, ok := <-tickChan:
 			if !ok {
 				return nil
 			}
 
 			if err := e.advance(ctx); err != nil {
-				if errors.Is(err, context.Canceled) {
-					return nil
-				}
-
 				return err
 			}
 		}
