@@ -47,8 +47,10 @@ func main() {
 	}()
 
 	for i := range 5 {
-		if idx := engine.Schedule(time.Duration(i)*time.Second, func() error {
-			log.Printf("Hello World %d!", i)
+		t := i + 1
+
+		if idx := engine.Schedule(time.Duration(t)*time.Second, func() error {
+			log.Printf("Hello World %d!", t)
 
 			return nil
 		}); idx == timewheel.NullIndex {
