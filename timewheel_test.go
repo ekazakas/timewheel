@@ -12,71 +12,149 @@ import (
 
 func TestTimingWheel_AddAndExpire(t *testing.T) {
 	start := time.Unix(1000, 0)
-	tick := 100 * time.Millisecond
-	size := int64(10)
 
-	tw := NewTimingWheel[string](tick, size, start)
+	tw := NewTimingWheel[string](100*time.Millisecond, int64(10), start)
 
-	exp1 := start.Add(200 * time.Millisecond).UnixNano()
-	exp2 := start.Add(500 * time.Millisecond).UnixNano()
+	require.NotEqual(t, NullIndex, tw.Add(start.Add(200*time.Millisecond).UnixNano(), "task-200ms"))
+	require.NotEqual(t, NullIndex, tw.Add(start.Add(500*time.Millisecond).UnixNano(), "task-500ms"))
 
-	id1 := tw.Add(exp1, "task-200ms")
-	id2 := tw.Add(exp2, "task-500ms")
-
-	require.NotEqual(t, NullIndex, id1)
-	require.NotEqual(t, NullIndex, id2)
-
-	due1 := tw.AdvanceClock(start.Add(300 * time.Millisecond))
-	assert.Equal(t, []string{"task-200ms"}, due1)
-
-	due2 := tw.AdvanceClock(start.Add(600 * time.Millisecond))
-	assert.Equal(t, []string{"task-500ms"}, due2)
+	assert.Equal(t, []string{"task-200ms"}, tw.AdvanceClock(start.Add(300*time.Millisecond)))
+	assert.Equal(t, []string{"task-500ms"}, tw.AdvanceClock(start.Add(600*time.Millisecond)))
 }
 
 func TestTimingWheel_PastExpiration(t *testing.T) {
 	start := time.Unix(1000, 0)
+
 	tw := NewTimingWheel[string](time.Second, 10, start)
 
-	pastExp := start.Add(-1 * time.Second).UnixNano()
-	idx := tw.Add(pastExp, "past-task")
-
-	assert.Equal(t, NullIndex, idx, "adding task with past expiration should return nullIndex")
+	assert.Equal(t, NullIndex, tw.Add(start.Add(-1*time.Second).UnixNano(), "past-task"))
 }
 
 func TestTimingWheel_Remove(t *testing.T) {
 	start := time.Unix(1000, 0)
+
 	tw := NewTimingWheel[string](time.Second, 10, start)
 
-	exp := start.Add(3 * time.Second).UnixNano()
-	nodeIdx := tw.Add(exp, "cancel-me")
+	nodeIdx := tw.Add(start.Add(3*time.Second).UnixNano(), "cancel-me")
 	require.NotEqual(t, NullIndex, nodeIdx)
 
-	removed := tw.Remove(nodeIdx)
-	assert.True(t, removed, "remove should return true for active task")
-	assert.False(t, tw.Remove(nodeIdx), "subsequent remove should return false")
+	assert.True(t, tw.Remove(nodeIdx))
+	assert.False(t, tw.Remove(nodeIdx))
 
-	due := tw.AdvanceClock(start.Add(5 * time.Second))
-	assert.Empty(t, due, "removed item should not be returned on expiration")
+	assert.Empty(t, tw.AdvanceClock(start.Add(5*time.Second)))
 }
 
 func TestTimingWheel_OverflowWheelCascade(t *testing.T) {
 	start := time.Unix(1000, 0)
-	tick := time.Second
-	size := int64(10)
 
-	tw := NewTimingWheel[string](tick, size, start)
+	tw := NewTimingWheel[string](time.Second, int64(10), start)
 
-	farExp := start.Add(15 * time.Second).UnixNano()
-	nodeIdx := tw.Add(farExp, "overflow-task")
+	nodeIdx := tw.Add(start.Add(15*time.Second).UnixNano(), "overflow-task")
 	require.NotEqual(t, NullIndex, nodeIdx)
-	require.NotNil(t, tw.overflow, "overflow wheel should be instantiated")
+	require.NotNil(t, tw.overflow)
 
-	due := tw.AdvanceClock(start.Add(16 * time.Second))
-	assert.Contains(t, due, "overflow-task", "overflow task should fire after cascading down")
+	assert.Contains(t, tw.AdvanceClock(start.Add(16*time.Second)), "overflow-task")
+}
+
+func TestTimingWheel_CascadeAndRemove(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[string](time.Second, int64(10), start)
+
+	cancelIdx := tw.Add(start.Add(17*time.Second).UnixNano(), "cancel-after-cascade")
+
+	require.NotEqual(t, NullIndex, tw.Add(start.Add(15*time.Second).UnixNano(), "keep-after-cascade"))
+	require.NotEqual(t, NullIndex, cancelIdx)
+
+	assert.Empty(t, tw.AdvanceClock(start.Add(12*time.Second)), "cascaded tasks must not fire before their exact expiration")
+
+	assert.True(t, tw.Remove(cancelIdx), "Remove should still succeed after cascade")
+	assert.False(t, tw.Remove(cancelIdx), "duplicate Remove after cascade should return false")
+
+	assert.Equal(t, []string{"keep-after-cascade"}, tw.AdvanceClock(start.Add(15*time.Second)))
+	assert.Empty(t, tw.AdvanceClock(start.Add(18*time.Second)))
+}
+
+func TestTimingWheel_MultiLevelAndOverflowRemove(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[string](time.Second, 4, start)
+
+	cancelInOverflow := tw.Add(start.Add(10*time.Second).UnixNano(), "cancel-in-overflow")
+
+	require.NotEqual(t, NullIndex, cancelInOverflow)
+	require.NotEqual(t, NullIndex, tw.Add(start.Add(25*time.Second).UnixNano(), "deep-task"))
+	require.NotNil(t, tw.overflow)
+	require.NotNil(t, tw.overflow.overflow)
+
+	assert.True(t, tw.Remove(cancelInOverflow))
+	assert.False(t, tw.Remove(cancelInOverflow))
+
+	assert.Empty(t, tw.AdvanceClock(start.Add(16*time.Second)))
+	assert.Empty(t, tw.AdvanceClock(start.Add(24*time.Second)))
+
+	assert.Equal(t, []string{"deep-task"}, tw.AdvanceClock(start.Add(25*time.Second)))
+}
+
+func TestTimingWheel_SameBucketRemovalAndBoundaries(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[string](100*time.Millisecond, 10, start)
+
+	assert.Equal(t, NullIndex, tw.Add(start.Add(99*time.Millisecond).UnixNano(), "sub-tick"))
+	require.NotEqual(t, NullIndex, tw.Add(start.Add(100*time.Millisecond).UnixNano(), "exact-tick"))
+
+	headIdx := tw.Add(start.Add(310*time.Millisecond).UnixNano(), "head")
+	midIdx := tw.Add(start.Add(330*time.Millisecond).UnixNano(), "middle")
+	require.NotEqual(t, NullIndex, tw.Add(start.Add(350*time.Millisecond).UnixNano(), "keep"))
+	tailIdx := tw.Add(start.Add(390*time.Millisecond).UnixNano(), "tail")
+
+	assert.True(t, tw.Remove(midIdx))
+	assert.True(t, tw.Remove(headIdx))
+	assert.True(t, tw.Remove(tailIdx))
+	assert.False(t, tw.Remove(NullIndex))
+
+	assert.Equal(t, []string{"exact-tick"}, tw.AdvanceClock(start.Add(100*time.Millisecond)))
+	assert.Equal(t, []string{"keep"}, tw.AdvanceClock(start.Add(300*time.Millisecond)))
+}
+
+func TestTimingWheel_BackwardClockAndLazyOverflow(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[string](time.Second, 10, start)
+
+	assert.Empty(t, tw.AdvanceClock(start.Add(7*time.Second)))
+	assert.Nil(t, tw.overflow)
+
+	assert.Empty(t, tw.AdvanceClock(start.Add(4*time.Second)))
+	assert.Empty(t, tw.AdvanceClock(start.Add(7*time.Second)))
+
+	require.NotEqual(t, NullIndex, tw.Add(start.Add(14*time.Second).UnixNano(), "lazy-overflow"))
+
+	assert.Empty(t, tw.AdvanceClock(start.Add(13*time.Second)))
+	assert.Equal(t, []string{"lazy-overflow"}, tw.AdvanceClock(start.Add(14*time.Second)))
+}
+
+func TestTimingWheel_ShrinkAndReuse(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[int](100*time.Millisecond, 10, start)
+
+	for i := range 50 {
+		tw.Add(start.Add(200*time.Millisecond).UnixNano(), i)
+	}
+
+	require.Len(t, tw.AdvanceClock(start.Add(200*time.Millisecond)), 50)
+
+	tw.Shrink()
+
+	require.NotEqual(t, NullIndex, tw.Add(start.Add(500*time.Millisecond).UnixNano(), 999))
+	assert.Equal(t, []int{999}, tw.AdvanceClock(start.Add(500*time.Millisecond)))
 }
 
 func TestTimingWheel_ConcurrentAccess(t *testing.T) {
 	start := time.Unix(1000, 0)
+
 	tw := NewTimingWheel[int](10*time.Millisecond, 100, start)
 
 	const goroutines = 10
@@ -84,6 +162,7 @@ func TestTimingWheel_ConcurrentAccess(t *testing.T) {
 
 	var (
 		wg           sync.WaitGroup
+		keptCount    atomic.Int64
 		expiredCount atomic.Int64
 	)
 	wg.Add(goroutines)
@@ -92,11 +171,17 @@ func TestTimingWheel_ConcurrentAccess(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			for i := range opsPerGoroutine {
-				exp := start.Add(time.Duration(i+1) * 20 * time.Millisecond).UnixNano()
-				idx := tw.Add(exp, id*1000+i)
+				idx := tw.Add(start.Add(time.Duration(i+1)*20*time.Millisecond).UnixNano(), id*1000+i)
+				if idx == NullIndex {
+					continue
+				}
 
 				if i%3 == 0 {
-					tw.Remove(idx)
+					if !tw.Remove(idx) {
+						keptCount.Add(1)
+					}
+				} else {
+					keptCount.Add(1)
 				}
 			}
 		}(g)
@@ -109,8 +194,7 @@ func TestTimingWheel_ConcurrentAccess(t *testing.T) {
 			case <-stopTicker:
 				return
 			default:
-				due := tw.AdvanceClock(start.Add(time.Duration(i*100) * time.Millisecond))
-				expiredCount.Add(int64(len(due)))
+				expiredCount.Add(int64(len(tw.AdvanceClock(start.Add(time.Duration(i*100) * time.Millisecond)))))
 				time.Sleep(2 * time.Millisecond)
 			}
 		}
@@ -119,8 +203,7 @@ func TestTimingWheel_ConcurrentAccess(t *testing.T) {
 	wg.Wait()
 	close(stopTicker)
 
-	due := tw.AdvanceClock(start.Add(10 * time.Second))
-	expiredCount.Add(int64(len(due)))
+	expiredCount.Add(int64(len(tw.AdvanceClock(start.Add(10 * time.Second)))))
 
-	assert.Greater(t, expiredCount.Load(), int64(0))
+	assert.Equal(t, keptCount.Load(), expiredCount.Load())
 }

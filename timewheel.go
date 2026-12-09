@@ -61,7 +61,7 @@ func (tw *TimingWheel[T]) AdvanceClock(targetTime time.Time) []T {
 	tw.mu.Lock()
 	defer tw.mu.Unlock()
 
-	return tw.advanceClock(targetTime.UnixNano())
+	return tw.advanceClock(targetTime.UnixNano(), tw)
 }
 
 func (tw *TimingWheel[T]) Shrink() int {
@@ -91,6 +91,25 @@ func (tw *TimingWheel[T]) add(expiration int64, value T) int32 {
 	return tw.overflow.add(expiration, value)
 }
 
+func (tw *TimingWheel[T]) reinsert(nodeIdx int32) {
+	n := tw.arena.getNode(nodeIdx)
+	n.next = NullIndex
+	n.prev = NullIndex
+
+	if n.expiration < tw.currentTime+tw.interval {
+		idx := (n.expiration / tw.tick) % tw.size
+		tw.buckets[idx].add(tw.arena, nodeIdx)
+
+		return
+	}
+
+	if tw.overflow == nil {
+		tw.overflow = newWithArena[T](tw.interval, tw.size, tw.currentTime, tw.arena)
+	}
+
+	tw.overflow.reinsert(nodeIdx)
+}
+
 func (tw *TimingWheel[T]) remove(nodeIdx int32) bool {
 	n := tw.arena.getNode(nodeIdx)
 
@@ -111,7 +130,7 @@ func (tw *TimingWheel[T]) remove(nodeIdx int32) bool {
 	return false
 }
 
-func (tw *TimingWheel[T]) advanceClock(targetTimeNs int64) (dueValues []T) {
+func (tw *TimingWheel[T]) advanceClock(targetTimeNs int64, root *TimingWheel[T]) (dueValues []T) {
 	for targetTimeNs >= tw.currentTime+tw.tick {
 		tw.currentTime += tw.tick
 
@@ -122,15 +141,13 @@ func (tw *TimingWheel[T]) advanceClock(targetTimeNs int64) (dueValues []T) {
 		for curr != NullIndex {
 			n := tw.arena.getNode(curr)
 			next := n.next
-			val := n.value
-			exp := n.expiration
 
-			tw.arena.free(curr)
+			if n.expiration < root.currentTime+root.tick {
+				dueValues = append(dueValues, n.value)
 
-			if exp < tw.currentTime+tw.tick {
-				dueValues = append(dueValues, val)
+				tw.arena.free(curr)
 			} else {
-				tw.add(exp, val)
+				root.reinsert(curr)
 			}
 
 			curr = next
@@ -138,7 +155,7 @@ func (tw *TimingWheel[T]) advanceClock(targetTimeNs int64) (dueValues []T) {
 	}
 
 	if tw.overflow != nil {
-		dueValues = append(dueValues, tw.overflow.advanceClock(targetTimeNs)...)
+		dueValues = append(dueValues, tw.overflow.advanceClock(targetTimeNs, root)...)
 	}
 
 	return
