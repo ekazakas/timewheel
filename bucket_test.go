@@ -124,6 +124,75 @@ func TestBucket_RemoveHeadTailAndMiddle(t *testing.T) {
 		removed := b.remove(a, idx2)
 		assert.False(t, removed, "removing node not in bucket should return false")
 	})
+
+	t.Run("remove single node", func(t *testing.T) {
+		b := &bucket[int]{
+			head: NullIndex,
+			tail: NullIndex,
+		}
+		idx := a.alloc(100, 1)
+		b.add(a, idx)
+
+		assert.True(t, b.remove(a, idx))
+		assert.Equal(t, NullIndex, b.head)
+		assert.Equal(t, NullIndex, b.tail)
+		assert.Equal(t, NullIndex, a.getNode(idx).prev)
+		assert.Equal(t, NullIndex, a.getNode(idx).next)
+	})
+}
+
+func TestBucket_RemoveFreedAndDuplicate(t *testing.T) {
+	a := newArena[int](1)
+	b := &bucket[int]{
+		head: NullIndex,
+		tail: NullIndex,
+	}
+
+	idx1 := a.alloc(100, 1)
+	idx2 := a.alloc(100, 2)
+	b.add(a, idx1)
+	b.add(a, idx2)
+
+	assert.True(t, b.remove(a, idx1))
+	a.free(idx1)
+
+	assert.True(t, b.remove(a, idx2))
+	a.free(idx2)
+
+	assert.False(t, b.remove(a, idx2))
+	assert.Equal(t, idx1, a.getNode(idx2).next, "arena free list link must remain intact")
+}
+
+func TestBucket_RemoveFromWrongBucketHead(t *testing.T) {
+	a := newArena[int](1)
+	b1 := &bucket[int]{head: NullIndex, tail: NullIndex}
+	b2 := &bucket[int]{head: NullIndex, tail: NullIndex}
+
+	idx1 := a.alloc(100, 1)
+	idx2 := a.alloc(200, 2)
+	b1.add(a, idx1)
+	b2.add(a, idx2)
+
+	assert.False(t, b1.remove(a, idx2))
+	assert.Equal(t, idx1, b1.head)
+	assert.Equal(t, idx2, b2.head)
+}
+
+func TestBucket_EmptyOperationsAndReuseAfterFlush(t *testing.T) {
+	a := newArena[string](1)
+	b := &bucket[string]{head: NullIndex, tail: NullIndex}
+
+	idx := a.alloc(100, "unlinked")
+	assert.False(t, b.remove(a, idx))
+	assert.Equal(t, NullIndex, b.flush())
+
+	b.add(a, idx)
+	assert.Equal(t, idx, b.flush())
+
+	idx2 := a.alloc(200, "reused")
+	b.add(a, idx2)
+	assert.Equal(t, idx2, b.head)
+	assert.Equal(t, idx2, b.tail)
 }
 
 func TestBucket_Flush(t *testing.T) {

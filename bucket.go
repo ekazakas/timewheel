@@ -21,19 +21,19 @@ func (b *bucket[T]) add(arena *arena[T], nodeIdx int32) {
 func (b *bucket[T]) remove(arena *arena[T], nodeIdx int32) bool {
 	n := arena.getNode(nodeIdx)
 
-	if n.prev == NullIndex && n.next == NullIndex && b.head != nodeIdx {
+	if b.head != nodeIdx && n.prev == NullIndex {
 		return false
 	}
 
 	if n.prev != NullIndex {
 		arena.getNode(n.prev).next = n.next
-	} else if b.head == nodeIdx {
+	} else {
 		b.head = n.next
 	}
 
 	if n.next != NullIndex {
 		arena.getNode(n.next).prev = n.prev
-	} else if b.tail == nodeIdx {
+	} else {
 		b.tail = n.prev
 	}
 
