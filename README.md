@@ -1,6 +1,6 @@
 # Hierarchical Timing Wheels
 
-[![Go Version](https://img.shields.io/badge/go-1.26.4-blue.svg)](https://go.dev)
+[![Go Version](https://img.shields.io/badge/go-1.27.4-blue.svg)](https://go.dev)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 A highly efficient, zero-dependency, thread-safe Hierarchical Timing Wheel implementation in Go. This library is designed for scheduling and tracking millions of timers or low-latency asynchronous tasks with minimal CPU and memory overhead compared to standard language mechanisms like `time.After` or `time.NewTimer`.
@@ -17,7 +17,7 @@ This implementation reduces those costs to **$O(1)$ amortized time** for inserti
 
 ## Installation
 
-Ensure you have Go installed (version `1.26.4` or higher is specified for this workspace).
+Ensure you have Go installed (version `1.27.4` or higher is specified for this workspace).
 
 ```bash
 go get github.com/ekazakas/timewheel
