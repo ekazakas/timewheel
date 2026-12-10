@@ -187,3 +187,64 @@ func TestEngine_ClockChannelClosed(t *testing.T) {
 		t.Fatal("engine failed to stop")
 	}
 }
+
+func TestEngine_Reschedule(t *testing.T) {
+	start := time.Unix(1000, 0)
+	t150 := start.Add(150 * time.Millisecond)
+	t250 := start.Add(250 * time.Millisecond)
+	t600 := start.Add(600 * time.Millisecond)
+
+	tickCh := make(chan time.Time, 10)
+
+	clock := NewMockClock(t)
+	clock.EXPECT().TickChan().Return(tickCh).Once()
+	clock.EXPECT().Now().Return(start).Once()
+	clock.EXPECT().Now().Return(t150).Once()
+	clock.EXPECT().Now().Return(t250).Once()
+	clock.EXPECT().Now().Return(t600).Once()
+	clock.EXPECT().Stop().Once()
+
+	out := make(chan string, 10)
+	wheel := NewTimingWheel[string](100*time.Millisecond, 10, start)
+	engine := NewEngine[string](wheel, clock, out)
+
+	engineDone := make(chan error, 1)
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	go func() {
+		engineDone <- engine.Run(ctx)
+	}()
+
+	id := engine.Schedule(200*time.Millisecond, "initial")
+	require.NotEqual(t, NullIndex, id)
+
+	newID := engine.Reschedule(id, 400*time.Millisecond, "rescheduled")
+	assert.Equal(t, id, newID)
+
+	tickCh <- t250
+
+	select {
+	case val := <-out:
+		t.Fatalf("fired too early: %s", val)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	tickCh <- t600
+
+	select {
+	case val := <-out:
+		assert.Equal(t, "rescheduled", val)
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for rescheduled job")
+	}
+
+	cancel()
+
+	select {
+	case err := <-engineDone:
+		assert.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		t.Fatal("engine failed to stop")
+	}
+}

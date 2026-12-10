@@ -43,8 +43,16 @@ func (e *Engine[T]) Add(expiration int64, value T) int32 {
 	return e.wheel.Add(expiration, value)
 }
 
+func (e *Engine[T]) Replace(handle int32, expiration int64, value T) int32 {
+	return e.wheel.Replace(handle, expiration, value)
+}
+
 func (e *Engine[T]) Schedule(delay time.Duration, value T) int32 {
 	return e.wheel.Add(e.clock.Now().Add(delay).UnixNano(), value)
+}
+
+func (e *Engine[T]) Reschedule(handle int32, delay time.Duration, value T) int32 {
+	return e.wheel.Replace(handle, e.clock.Now().Add(delay).UnixNano(), value)
 }
 
 func (e *Engine[T]) Remove(handle int32) bool {
