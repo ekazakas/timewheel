@@ -57,6 +57,13 @@ func (tw *TimingWheel[T]) Remove(nodeIdx int32) bool {
 	return tw.remove(nodeIdx)
 }
 
+func (tw *TimingWheel[T]) Replace(nodeIdx int32, expiration int64, value T) int32 {
+	tw.mu.Lock()
+	defer tw.mu.Unlock()
+
+	return tw.replace(nodeIdx, expiration, value)
+}
+
 func (tw *TimingWheel[T]) AdvanceClock(targetTime time.Time) []T {
 	tw.mu.Lock()
 	defer tw.mu.Unlock()
@@ -110,21 +117,45 @@ func (tw *TimingWheel[T]) reinsert(nodeIdx int32) {
 	tw.overflow.reinsert(nodeIdx)
 }
 
+func (tw *TimingWheel[T]) replace(nodeIdx int32, expiration int64, value T) int32 {
+	if nodeIdx == NullIndex || !tw.unlink(nodeIdx) {
+		return tw.add(expiration, value)
+	}
+
+	if expiration < tw.currentTime+tw.tick {
+		tw.arena.free(nodeIdx)
+
+		return NullIndex
+	}
+
+	n := tw.arena.getNode(nodeIdx)
+	n.expiration = expiration
+	n.value = value
+	tw.reinsert(nodeIdx)
+
+	return nodeIdx
+}
+
 func (tw *TimingWheel[T]) remove(nodeIdx int32) bool {
+	if tw.unlink(nodeIdx) {
+		tw.arena.free(nodeIdx)
+
+		return true
+	}
+
+	return false
+}
+
+func (tw *TimingWheel[T]) unlink(nodeIdx int32) bool {
 	n := tw.arena.getNode(nodeIdx)
 
 	if n.expiration < tw.currentTime+tw.interval {
 		idx := (n.expiration / tw.tick) % tw.size
-		removed := tw.buckets[idx].remove(tw.arena, nodeIdx)
-		if removed {
-			tw.arena.free(nodeIdx)
-		}
-
-		return removed
+		return tw.buckets[idx].remove(tw.arena, nodeIdx)
 	}
 
 	if tw.overflow != nil {
-		return tw.overflow.remove(nodeIdx)
+		return tw.overflow.unlink(nodeIdx)
 	}
 
 	return false
