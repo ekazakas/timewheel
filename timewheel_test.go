@@ -240,6 +240,20 @@ func TestTimingWheel_ReplaceKeepsSameIndexAndSlot(t *testing.T) {
 	assert.Equal(t, int32(1), tw.arena.activeCount[0])
 }
 
+func TestTimingWheel_ReplaceZeroAllocs(t *testing.T) {
+	start := time.Unix(1000, 0)
+	tw := NewTimingWheel[uint64](time.Second, 10, start)
+
+	idx := tw.Add(start.Add(3*time.Second).UnixNano(), 42)
+	exp := start.Add(5 * time.Second).UnixNano()
+
+	allocs := testing.AllocsPerRun(1000, func() {
+		idx = tw.Replace(idx, exp, 42)
+	})
+
+	assert.Zero(t, allocs)
+}
+
 func TestTimingWheel_ConcurrentReplaceHeartbeat(t *testing.T) {
 	start := time.Unix(1000, 0)
 
