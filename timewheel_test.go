@@ -66,10 +66,10 @@ func TestTimingWheel_CascadeAndRemove(t *testing.T) {
 	require.NotEqual(t, NullIndex, tw.Add(start.Add(15*time.Second).UnixNano(), "keep-after-cascade"))
 	require.NotEqual(t, NullIndex, cancelIdx)
 
-	assert.Empty(t, tw.AdvanceClock(start.Add(12*time.Second)), "cascaded tasks must not fire before their exact expiration")
+	assert.Empty(t, tw.AdvanceClock(start.Add(12*time.Second)))
 
-	assert.True(t, tw.Remove(cancelIdx), "Remove should still succeed after cascade")
-	assert.False(t, tw.Remove(cancelIdx), "duplicate Remove after cascade should return false")
+	assert.True(t, tw.Remove(cancelIdx))
+	assert.False(t, tw.Remove(cancelIdx))
 
 	assert.Equal(t, []string{"keep-after-cascade"}, tw.AdvanceClock(start.Add(15*time.Second)))
 	assert.Empty(t, tw.AdvanceClock(start.Add(18*time.Second)))
@@ -150,6 +150,126 @@ func TestTimingWheel_ShrinkAndReuse(t *testing.T) {
 
 	require.NotEqual(t, NullIndex, tw.Add(start.Add(500*time.Millisecond).UnixNano(), 999))
 	assert.Equal(t, []int{999}, tw.AdvanceClock(start.Add(500*time.Millisecond)))
+}
+
+func TestTimingWheel_Replace(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[string](time.Second, 10, start)
+
+	idx := tw.Replace(NullIndex, start.Add(3*time.Second).UnixNano(), "session-1")
+	require.NotEqual(t, NullIndex, idx)
+
+	assert.Empty(t, tw.AdvanceClock(start.Add(2*time.Second)))
+	newIdx := tw.Replace(idx, start.Add(7*time.Second).UnixNano(), "session-1-updated")
+	assert.Equal(t, idx, newIdx)
+
+	assert.Empty(t, tw.AdvanceClock(start.Add(3*time.Second)))
+	assert.Empty(t, tw.AdvanceClock(start.Add(6*time.Second)))
+
+	assert.Equal(t, []string{"session-1-updated"}, tw.AdvanceClock(start.Add(7*time.Second)))
+}
+
+func TestTimingWheel_ReplaceAcrossOverflowWheels(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[string](time.Second, 10, start)
+
+	idx := tw.Add(start.Add(4*time.Second).UnixNano(), "session-1")
+	require.NotEqual(t, NullIndex, idx)
+	assert.Nil(t, tw.overflow)
+
+	newIdx := tw.Replace(idx, start.Add(15*time.Second).UnixNano(), "session-1")
+	assert.Equal(t, idx, newIdx)
+	require.NotNil(t, tw.overflow)
+
+	assert.Empty(t, tw.AdvanceClock(start.Add(4*time.Second)))
+
+	newIdx = tw.Replace(idx, start.Add(8*time.Second).UnixNano(), "session-1")
+	assert.Equal(t, idx, newIdx)
+
+	assert.Empty(t, tw.AdvanceClock(start.Add(7*time.Second)))
+	assert.Equal(t, []string{"session-1"}, tw.AdvanceClock(start.Add(8*time.Second)))
+	assert.Empty(t, tw.AdvanceClock(start.Add(16*time.Second)))
+}
+
+func TestTimingWheel_ReplaceAlreadyExpiredFallback(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[string](time.Second, 10, start)
+
+	idx := tw.Add(start.Add(2*time.Second).UnixNano(), "session-1")
+	require.NotEqual(t, NullIndex, idx)
+
+	assert.Equal(t, []string{"session-1"}, tw.AdvanceClock(start.Add(2*time.Second)))
+
+	newIdx := tw.Replace(idx, start.Add(6*time.Second).UnixNano(), "session-1-reconnected")
+	require.NotEqual(t, NullIndex, newIdx)
+
+	assert.Equal(t, []string{"session-1-reconnected"}, tw.AdvanceClock(start.Add(6*time.Second)))
+}
+
+func TestTimingWheel_ReplaceWithPastExpiration(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[string](time.Second, 10, start)
+
+	idx := tw.Add(start.Add(5*time.Second).UnixNano(), "session-1")
+	require.NotEqual(t, NullIndex, idx)
+
+	assert.Equal(t, NullIndex, tw.Replace(idx, start.Add(500*time.Millisecond).UnixNano(), "session-1"))
+	assert.Empty(t, tw.AdvanceClock(start.Add(6*time.Second)))
+}
+
+func TestTimingWheel_ReplaceKeepsSameIndexAndSlot(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[string](time.Second, 10, start)
+
+	initialIdx := tw.Add(start.Add(3*time.Second).UnixNano(), "heartbeat")
+	require.NotEqual(t, NullIndex, initialIdx)
+
+	for i := 1; i <= 100; i++ {
+		nextExp := start.Add(time.Duration(i+3) * time.Second).UnixNano()
+		idx := tw.Replace(initialIdx, nextExp, "heartbeat")
+		assert.Equal(t, initialIdx, idx)
+	}
+
+	assert.Len(t, tw.arena.chunks, 1)
+	assert.Equal(t, int32(1), tw.arena.chunkTop[0])
+	assert.Equal(t, int32(1), tw.arena.activeCount[0])
+}
+
+func TestTimingWheel_ConcurrentReplaceHeartbeat(t *testing.T) {
+	start := time.Unix(1000, 0)
+
+	tw := NewTimingWheel[int](10*time.Millisecond, 100, start)
+
+	const sessions = 20
+	const heartbeats = 50
+
+	var wg sync.WaitGroup
+	wg.Add(sessions)
+
+	for s := range sessions {
+		go func(sessionID int) {
+			defer wg.Done()
+
+			idx := tw.Replace(NullIndex, start.Add(100*time.Millisecond).UnixNano(), sessionID)
+			require.NotEqual(t, NullIndex, idx)
+
+			for h := 1; h <= heartbeats; h++ {
+				exp := start.Add(time.Duration(h+10) * 10 * time.Millisecond).UnixNano()
+				nextIdx := tw.Replace(idx, exp, sessionID)
+				assert.Equal(t, idx, nextIdx)
+				time.Sleep(time.Millisecond)
+			}
+		}(s)
+	}
+
+	wg.Wait()
+
+	assert.Len(t, tw.AdvanceClock(start.Add(2*time.Second)), sessions)
 }
 
 func TestTimingWheel_ConcurrentAccess(t *testing.T) {

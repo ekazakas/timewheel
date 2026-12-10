@@ -11,7 +11,7 @@ func TestArena_AllocAndFree(t *testing.T) {
 	arn := newArena[string](1)
 
 	idx1 := arn.alloc(100, "item1")
-	require.NotEqual(t, NullIndex, idx1, "expected valid index, got NullIndex")
+	require.NotEqual(t, NullIndex, idx1)
 
 	node1 := arn.getNode(idx1)
 	assert.Equal(t, int64(100), node1.expiration)
@@ -19,11 +19,11 @@ func TestArena_AllocAndFree(t *testing.T) {
 
 	arn.free(idx1)
 
-	assert.Empty(t, node1.value, "expected node value to be zeroed on free")
-	assert.Zero(t, node1.expiration, "expected node expiration to be zeroed on free")
+	assert.Empty(t, node1.value)
+	assert.Zero(t, node1.expiration)
 
 	idx2 := arn.alloc(200, "item2")
-	assert.Equal(t, idx1, idx2, "expected free list index to be re-used")
+	assert.Equal(t, idx1, idx2)
 }
 
 func TestArena_FreeNullIndex(t *testing.T) {
@@ -47,7 +47,7 @@ func TestArena_GrowOnDemand(t *testing.T) {
 	extraIdx := arn.alloc(999, 999)
 
 	assert.Len(t, arn.chunks, initialChunkCount+1)
-	assert.Equal(t, int32(chunkSize), extraIdx, "expected first index of next chunk to match ChunkSize")
+	assert.Equal(t, int32(chunkSize), extraIdx)
 }
 
 func TestArena_Shrink(t *testing.T) {
@@ -68,7 +68,7 @@ func TestArena_Shrink(t *testing.T) {
 
 	reclaimed := arn.shrink()
 	assert.GreaterOrEqual(t, reclaimed, 1)
-	assert.Nil(t, arn.chunks[1], "expected chunk 1 to be nil after Shrink")
+	assert.Nil(t, arn.chunks[1])
 
 	newIdx := arn.alloc(555, 555)
 	assert.Equal(t, 555, arn.getNode(newIdx).value)

@@ -16,12 +16,12 @@ func TestBucket_AddSingleNode(t *testing.T) {
 	idx := a.alloc(100, "task-1")
 	b.add(a, idx)
 
-	assert.Equal(t, idx, b.head, "head should point to the added node")
-	assert.Equal(t, idx, b.tail, "tail should point to the added node")
+	assert.Equal(t, idx, b.head)
+	assert.Equal(t, idx, b.tail)
 
 	nd := a.getNode(idx)
-	assert.Equal(t, NullIndex, nd.prev, "single node prev should be nullIndex")
-	assert.Equal(t, NullIndex, nd.next, "single node next should be nullIndex")
+	assert.Equal(t, NullIndex, nd.prev)
+	assert.Equal(t, NullIndex, nd.next)
 }
 
 func TestBucket_AddMultipleNodes(t *testing.T) {
@@ -39,8 +39,8 @@ func TestBucket_AddMultipleNodes(t *testing.T) {
 	b.add(a, idx2)
 	b.add(a, idx3)
 
-	assert.Equal(t, idx1, b.head, "head should be first inserted node")
-	assert.Equal(t, idx3, b.tail, "tail should be last inserted node")
+	assert.Equal(t, idx1, b.head)
+	assert.Equal(t, idx3, b.tail)
 
 	assert.Equal(t, idx2, a.getNode(idx1).next)
 	assert.Equal(t, idx3, a.getNode(idx2).next)
@@ -67,7 +67,7 @@ func TestBucket_RemoveHeadTailAndMiddle(t *testing.T) {
 
 		removed := b.remove(a, idx1)
 		assert.True(t, removed)
-		assert.Equal(t, idx2, b.head, "head should update to second node")
+		assert.Equal(t, idx2, b.head)
 		assert.Equal(t, idx2, b.tail)
 		assert.Equal(t, NullIndex, a.getNode(idx2).prev)
 	})
@@ -86,7 +86,7 @@ func TestBucket_RemoveHeadTailAndMiddle(t *testing.T) {
 		removed := b.remove(a, idx2)
 		assert.True(t, removed)
 		assert.Equal(t, idx1, b.head)
-		assert.Equal(t, idx1, b.tail, "tail should update to first node")
+		assert.Equal(t, idx1, b.tail)
 		assert.Equal(t, NullIndex, a.getNode(idx1).next)
 	})
 
@@ -122,7 +122,7 @@ func TestBucket_RemoveHeadTailAndMiddle(t *testing.T) {
 		b.add(a, idx1)
 
 		removed := b.remove(a, idx2)
-		assert.False(t, removed, "removing node not in bucket should return false")
+		assert.False(t, removed)
 	})
 
 	t.Run("remove single node", func(t *testing.T) {
@@ -160,7 +160,7 @@ func TestBucket_RemoveFreedAndDuplicate(t *testing.T) {
 	a.free(idx2)
 
 	assert.False(t, b.remove(a, idx2))
-	assert.Equal(t, idx1, a.getNode(idx2).next, "arena free list link must remain intact")
+	assert.Equal(t, idx1, a.getNode(idx2).next)
 }
 
 func TestBucket_RemoveFromWrongBucketHead(t *testing.T) {
@@ -210,9 +210,9 @@ func TestBucket_Flush(t *testing.T) {
 
 	headIdx := b.flush()
 
-	assert.Equal(t, idx1, headIdx, "flush should return original head index")
-	assert.Equal(t, NullIndex, b.head, "bucket head should reset to nullIndex")
-	assert.Equal(t, NullIndex, b.tail, "bucket tail should reset to nullIndex")
+	assert.Equal(t, idx1, headIdx)
+	assert.Equal(t, NullIndex, b.head)
+	assert.Equal(t, NullIndex, b.tail)
 
 	curr := headIdx
 	count := 0
@@ -220,5 +220,5 @@ func TestBucket_Flush(t *testing.T) {
 		count++
 		curr = a.getNode(curr).next
 	}
-	assert.Equal(t, 2, count, "traversed linked list count after flush should match added items")
+	assert.Equal(t, 2, count)
 }
